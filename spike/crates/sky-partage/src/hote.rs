@@ -28,7 +28,8 @@ use crate::evenement::{Bilan, BilanEnvoi, ErreurPartage, Evenement, Fin, Mesures
 use crate::formats::codec_de;
 use crate::rendez_vous::{echec_local, interroger, offres_recevables, CADENCE, FENETRE_HOTE};
 
-/// Cadence visée pour l'encodage. `sky-probe` la reprend (`cmd_encode::FPS`).
+/// Cadence visée pour l'encodage — et plafond de la capture d'écran
+/// (`plafond_de_capture`). `sky-probe` la reprend (`cmd_encode::FPS`).
 pub const FPS: u32 = 60;
 
 /// Granularité à laquelle le lien est servi pendant les attentes de la
@@ -395,6 +396,33 @@ fn en_annoncant_l_arret<L: LienVideo>(
     issue
 }
 
+/// Cadence maximale demandée à la capture d'écran : celle de l'encodeur.
+///
+/// Sans plafond (`None`, jusqu'au 10/10/2026), la capture suivait l'écran — le
+/// 165 Hz du propriétaire — et la boucle encodait CHAQUE image neuve : seul le
+/// budget du `Pacer` bornait le nombre d'encodages, alors que NVENC est réglé
+/// pour `FPS` (`frameRateNum`, tampon VBV d'une image à 1/`FPS` s). Simulé par
+/// l'enquête du 03/10/2026 : 91 à 136 encodages par seconde à 30 Mbps.
+///
+/// Plafonner à la source, par l'intervalle minimal de WGC, plutôt que de jeter
+/// des images dans la boucle : les images en trop ne sont jamais produites, et
+/// une image capturée est encodée dès son arrivée — aucune attente ajoutée. Une
+/// garde dans la boucle aurait aussi pu laisser l'écran figé sur une image
+/// jetée, la dernière avant l'arrêt du mouvement.
+///
+/// Ce que ce plafond vaut, distingué :
+/// - MESURÉ au jalon 0 (`sky-capture`, `cadence_atteignable`) : un intervalle
+///   de 1/60 s rend 55,3 im/s sur l'écran 165 Hz — WGC n'émet qu'aux
+///   rafraîchissements, la première autorisée tombe au 3e. Moins que `FPS` :
+///   c'est le prix, connu, d'un plafond qui ne dépasse jamais ;
+/// - DÉDUIT : sur un écran 60 Hz, 60 im/s, rien ne change ;
+/// - sur un Windows où `SetMinUpdateInterval` échoue (antérieur à Windows 11,
+///   commentaire de `WgcCapture::new`), le défaut de WGC s'applique : 16 ms, soit
+///   au plus 62,5 im/s — légèrement au-dessus de `FPS`, non mesuré.
+fn plafond_de_capture(fps_encodeur: u32) -> Option<u32> {
+    Some(fps_encodeur)
+}
+
 fn diffuser(
     link: &mut PeerLink,
     pacer: &mut Pacer,
@@ -403,7 +431,7 @@ fn diffuser(
     arret: &Arret,
     evenements: &mut dyn FnMut(Evenement),
 ) -> Result<Fin, ErreurPartage> {
-    let mut cap = WgcCapture::new(p.moniteur, None)?;
+    let mut cap = WgcCapture::new(p.moniteur, plafond_de_capture(FPS))?;
     // Exactement l'une des deux sources est présente.
     let mut ecran: Option<(ImagesEcran<CapturedFrame>, Retenue)> = None;
     let (largeur, hauteur, mut synth): (u32, u32, Option<Box<dyn Images>>) = match p.source {
@@ -914,6 +942,28 @@ mod tests {
     use super::*;
     use crate::doublure::{LienFactice, RepriseFactice};
     use std::sync::mpsc;
+
+    /// La capture d'écran ne doit pas livrer plus d'images que l'encodeur n'en
+    /// attend. L'enquête du 03/10/2026 a lu `WgcCapture::new(moniteur, None)` :
+    /// aucune limite, l'hôte encodait à la cadence de l'écran (simulé à 165 Hz :
+    /// 91 à 136 encodages par seconde) quand NVENC et son tampon VBV sont réglés
+    /// pour `FPS`.
+    ///
+    /// Ce qui le fait échouer : un plafond absent (`None` ou `Some(0)`, qui
+    /// donnent tous deux un intervalle WGC nul) ou supérieur à `FPS`, donc un
+    /// intervalle minimal plus court qu'une période d'encodage. Ce qu'il ne voit
+    /// PAS : que `diffuser` appelle bien `plafond_de_capture` — elle ouvre une
+    /// capture de l'écran, qu'aucun test n'ouvre ; c'est tenu à la lecture.
+    #[test]
+    fn la_capture_d_ecran_est_plafonnee_a_la_cadence_de_l_encodeur() {
+        let intervalle = sky_capture::wgc::intervalle_min_pour(plafond_de_capture(FPS));
+        let periode_encodeur = 10_000_000 / FPS as i64;
+        assert!(
+            intervalle >= periode_encodeur,
+            "intervalle minimal de capture {intervalle} (unités de 100 ns) plus court \
+             qu'une période d'encodage ({periode_encodeur}) : l'écran imposerait sa cadence"
+        );
+    }
 
     /// Trois NAL Annex-B de types 32, 33 et 34 — VPS, SPS, PPS — réduits à leur
     /// en-tête de deux octets. La boucle d'envoi ne lit jamais leur contenu ;

@@ -330,10 +330,13 @@ fn faire_tourner_l_hote(
         bilan: BilanHote { secondes: BTreeMap::new(), unites: BTreeMap::new(), tailles_idr: vec![], tailles_p: vec![], datagrammes_emis: 0 },
     };
     // Cadence de la SOURCE. Par défaut `FPS`, comme la branche synthétique de
-    // `diffuser`. `SKY_SOURCE_HZ=165` imite la branche ÉCRAN : `diffuser` y
-    // ouvre `WgcCapture::new(moniteur, None)`, sans plafond de cadence, et
-    // encode chaque image neuve — sur un écran 165 Hz qui bouge, jusqu'à 165
-    // par seconde, l'encodeur restant réglé pour `FPS`.
+    // `diffuser`. `SKY_SOURCE_HZ=165` imite la branche ÉCRAN TELLE QU'ELLE ÉTAIT
+    // au 03/10/2026 : `diffuser` ouvrait `WgcCapture::new(moniteur, None)`, sans
+    // plafond de cadence, et encodait chaque image neuve — sur un écran 165 Hz
+    // qui bouge, jusqu'à 165 par seconde, l'encodeur restant réglé pour `FPS`.
+    // Depuis le 10/10/2026, la capture est plafonnée à `FPS`
+    // (`hote::plafond_de_capture`) : cette variante ne décrit plus `diffuser`,
+    // elle reste comme témoin de ce que coûtait l'absence de plafond.
     let source_hz: u64 = std::env::var("SKY_SOURCE_HZ").ok().and_then(|v| v.parse().ok()).unwrap_or(FPS as u64);
     let periode = Duration::from_micros(1_000_000 / source_hz);
     let mut prochaine = Instant::now();

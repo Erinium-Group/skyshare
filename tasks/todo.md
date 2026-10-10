@@ -635,11 +635,36 @@ Chaque correction a son test et sa neutralisation, appliquée seule.
 La vague de correction finale a réglé le critique et les quatre importants de la revue de
 branche. Ce qui suit reste **ouvert**, tranché comme non bloquant pour la fusion.
 
-- **Fragilité principale du correctif « image de retard » (`CUVID_PKT_ENDOFPICTURE`)** : il
-  suppose **une tranche par image**, ce que rien n'impose côté encodeur, et aucun test ne fait
-  passer une vraie sortie de NVENC par `str0m`. Si NVENC découpait une image en plusieurs
-  tranches, chacune serait décodée comme une image complète. Remède : fixer explicitement le
-  mode de découpage de l'encodeur, et un test de bout en bout.
+- [x] **Une tranche par image : garantie à la source depuis le 10/10/2026, pour NVENC
+  seulement.** Le correctif « image de retard » (`CUVID_PKT_ENDOFPICTURE`), le filtre
+  d'horodatage de `DecodeurMf` et la garde `cle_vue` supposent **une unité d'accès entière par
+  image** ; or `str0m` rend un `MediaData` par tranche fragmentée. La fragilité notée ici s'est
+  **réalisée** à l'essai du 03/10/2026 : NVENC découpait en **trois tranches** chaque image d'une
+  vague de rafraîchissement intra, IDR forcés compris (mesuré, enquête
+  `.superpowers/sdd/2026-10-02-toutes-cartes-sj1-reception/enquete-images-report.md`) — d'où
+  251 « images » reçues pour 60 produites et l'alternance avec « En attente de l'image… ».
+  **Posé** dans `sky-encode/src/nvenc.rs` : `singleSliceIntraRefresh = 1` et `sliceMode = 0` /
+  `sliceModeData = 0`, en H.264 et en HEVC ; sur une carte qui ne déclare pas
+  `NV_ENC_CAPS_SINGLE_SLICE_INTRA_REFRESH`, le rafraîchissement intra est abandonné plutôt que la
+  tranche unique (chemin non éprouvé : la RTX 4060 déclare la capacité). **Prouvé** par
+  `le_{hevc_444,hevc_420,h264}_produit_une_seule_tranche_par_image` (400 images, deux vagues,
+  deux IDR forcés), rouges avant. Rapport : `.superpowers/sdd/2026-10-02-toutes-cartes-sj1-reception/correction-tranches-report.md`
+  (ignoré par git).
+  **Ce que ça ne couvre pas** : (1) tout encodeur qui ne serait pas NVENC — l'encodage hors
+  NVIDIA du **sous-jalon 3** devra garantir la même chose, ou le transport recoller les tranches ;
+  (2) le transport lui-même : `PeerLink` traite toujours chaque `MediaData` comme une image, et
+  rien côté réception ne détecte une unité incomplète — le réassemblage par horodatage dans
+  `PeerLink` (correction 1 de l'enquête) reste à faire si un émetteur multi-tranches réapparaît ;
+  (3) AV1 (tuiles), non transmis aujourd'hui. Le test de bout en bout NVENC → `str0m` existe
+  désormais à la main : `sky-partage/tests/mesure_images.rs` (`#[ignore]`).
+- [x] **Capture d'écran plafonnée à `FPS` (10/10/2026).** `diffuser` ouvrait
+  `WgcCapture::new(moniteur, None)` : l'hôte encodait à la cadence de l'écran (165 Hz chez le
+  propriétaire) un flux que NVENC et son VBV règlent pour 60 im/s. Désormais
+  `plafond_de_capture(FPS)` ; test `la_capture_d_ecran_est_plafonnee_a_la_cadence_de_l_encodeur`.
+  Sur l'écran 165 Hz, la cadence réelle sera ~55 im/s (mesuré au jalon 0 pour un intervalle de
+  1/60 s), pas 60. Que `diffuser` appelle bien la fonction n'est tenu qu'à la lecture (aucun test
+  n'ouvre de capture d'écran). **Non vérifié sur l'écran réel** : la cadence d'encodage de l'hôte
+  pendant un partage — à relever à l'essai.
 - **Défense en profondeur du même correctif non faite** : aucune garde sur l'horodatage ne
   refuse d'afficher une image plus ancienne que la dernière image clé.
 - **Changement de résolution pendant un partage** : l'image retenue pour répondre à une demande
