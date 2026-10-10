@@ -228,12 +228,17 @@ impl Decodeur {
     /// déposée, s'il y en a une.
     ///
     /// **`unite` doit être une unité d'accès ENTIÈRE** — une image et une seule,
-    /// éventuellement précédée de ses en-têtes de séquence. C'est ce que
-    /// l'appelant réel reçoit : l'hôte écrit une unité NVENC entière par
-    /// `PeerLink::ecrire_image`, et `str0m` ne rend un `MediaData` qu'une fois
-    /// tous les paquets RTP d'une même image arrivés, sans trou. Un appelant qui
-    /// pousserait des NAL isolés (une tranche sur deux d'une image) ferait
-    /// décoder une image incomplète.
+    /// éventuellement précédée de ses en-têtes de séquence. L'appelant réel la
+    /// reçoit entière **seulement parce que l'encodeur produit une tranche par
+    /// image** : l'hôte écrit une unité NVENC entière par
+    /// `PeerLink::ecrire_image`, mais `str0m` rend un `MediaData` par TRANCHE
+    /// fragmentée, pas par image (mesuré, enquête du 03/10/2026 : trois
+    /// `MediaData` de même horodatage pour une image à trois tranches). La
+    /// tranche unique est garantie à la source depuis le 10/10/2026
+    /// (`sky-encode/src/nvenc.rs`, `singleSliceIntraRefresh` ; voir la doc de
+    /// `LinkEvent::Image` dans `sky-net`). Un appelant qui pousserait des NAL
+    /// isolés (une tranche sur deux d'une image) ferait décoder une image
+    /// incomplète.
     ///
     /// L'image rendue est celle de l'unité poussée, au même appel. C'est le rôle
     /// de `CUVID_PKT_ENDOFPICTURE` (`nvcuvid.h` : « the packet contains exactly

@@ -787,6 +787,8 @@ impl PeerLink {
                         }
                     }
                     Event::MediaData(donnees) => {
+                        // Un `MediaData` par TRANCHE, pas par image : voir la doc
+                        // de `LinkEvent::Image`, rien n'est recollé ici.
                         // `is_keyframe` vient du dépaquetiseur (HEVC ou H.264),
                         // qui lit l'en-tête de NAL. On ne le devine pas depuis
                         // les octets ici.

@@ -231,8 +231,12 @@ impl NvencEncoder {
         // telle carte, on renonce donc au rafraîchissement intra plutôt qu'à la
         // tranche unique : un spectateur arrivé tard ou qui a perdu une image
         // reprend alors sur l'IDR qu'il demande (`DemandeImageCle`), ce que le
-        // projet fait déjà. Ce chemin-là n'est PAS éprouvé : la RTX 4060 déclare
-        // la capacité.
+        // projet fait déjà. Ce chemin n'est éprouvé qu'en forçant la capacité à
+        // faux sur la RTX 4060 (qui la déclare) : MESURÉ, une tranche par image
+        // dans les trois codecs ; la reprise d'un spectateur sur ce chemin n'a
+        // pas été essayée.
+        // Sans objet pour AV1 (non transmis) : la valeur n'y est pas lue, et la
+        // capacité n'y est pas interrogée.
         let refresh_tranche_unique =
             codec_guid == NV_ENC_CODEC_AV1_GUID || self.refresh_en_tranche_unique(codec_guid)?;
 
@@ -1212,16 +1216,25 @@ mod tests {
             }
         }
         assert_eq!(cles_vues, IMAGES_CLES_FORCEES.len());
-        // Dit si le vert vient de la tranche unique AVEC rafraîchissement intra,
-        // ou de la voie de repli qui y renonce (capacité absente) : le test seul
-        // ne distingue pas les deux.
-        let (guid, _, _) = parametres_codec(codec);
         eprintln!(
-            "{} : {IMAGES_TRAVERSEES} unités encodées, {} à plus d'une tranche ; \
-             NV_ENC_CAPS_SINGLE_SLICE_INTRA_REFRESH = {:?}",
+            "{} : {IMAGES_TRAVERSEES} unités encodées, {} à plus d'une tranche",
             codec.label(),
-            fautives.len(),
-            encodeur.refresh_en_tranche_unique(guid)
+            fautives.len()
+        );
+        // Le comptage seul ne distingue pas la tranche unique AVEC rafraîchissement
+        // intra de la voie de repli qui y renonce (capacité absente) : une
+        // régression qui y ferait tomber en silence doit rougir ici. PROPRE À LA
+        // RTX 4060 de la machine de développement, qui déclare la capacité pour
+        // les trois codecs (relevé le 10/10/2026). Sur une carte qui ne la déclare
+        // pas, ce test rougit à cette ligne : c'est le repli qu'il faut alors
+        // éprouver, pas cette assertion qu'il faut retirer.
+        let (guid, _, _) = parametres_codec(codec);
+        assert_eq!(
+            encodeur.refresh_en_tranche_unique(guid).ok(),
+            Some(true),
+            "{} : NV_ENC_CAPS_SINGLE_SLICE_INTRA_REFRESH non déclarée — le vert \
+             viendrait du repli sans rafraîchissement intra",
+            codec.label()
         );
         assert!(
             fautives.is_empty(),

@@ -9,7 +9,9 @@
 //! - `SKY_MESURE` : `reelle`, `regroupe`, `fige` (source figée), ou rien pour
 //!   les deux passes de référence (réelle puis regroupée) ;
 //! - `SKY_SOURCE_HZ` : cadence de la source (défaut `FPS` = 60 ; 165 imite la
-//!   branche écran de `diffuser` sur un écran 165 Hz) ;
+//!   branche écran de `diffuser` TELLE QU'ELLE ÉTAIT au 03/10/2026, sans plafond,
+//!   sur un écran 165 Hz — depuis le 10/10/2026 la capture est plafonnée à `FPS`,
+//!   voir le corps du test) ;
 //! - `SKY_SOURCE_SIMPLE=1` : source sans bruit, plus proche d'un bureau.
 //!
 //! Résultats du 03/10/2026 : `.superpowers/sdd/2026-10-02-toutes-cartes-sj1-reception/enquete-images-report.md`

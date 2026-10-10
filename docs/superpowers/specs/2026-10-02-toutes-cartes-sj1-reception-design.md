@@ -144,6 +144,9 @@ Le trait `Decodage` de `sky-partage/src/spectateur.rs:160` reste l'interface de 
   fenêtre**, confié par `IMFDXGIDeviceManager`. Sortie : une tranche de tableau de textures NV12
   (§2), que l'affichage copie sur le GPU. Comme NVDEC depuis le correctif C1 du jalon 2, il reçoit
   **une unité d'accès entière par appel** et rend l'image de cette unité au même appel.
+  *Correction du 10/10/2026 : « il reçoit une unité entière » ne tient que parce que l'encodeur
+  fait une tranche par image — `str0m` rend un `MediaData` par tranche (mesuré, enquête du
+  03/10/2026). Garanti à la source par `singleSliceIntraRefresh` (`sky-encode/src/nvenc.rs`).*
 
 **Le périphérique D3D11 est créé en un seul endroit**, `sky-decode`, pour la sonde comme pour la
 fenêtre : même règle de choix d'adaptateur (NVIDIA d'abord, sinon l'adaptateur par défaut), avec

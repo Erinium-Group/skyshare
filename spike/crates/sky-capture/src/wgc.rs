@@ -112,14 +112,18 @@ impl WgcCapture {
         // trop ne sont jamais produites.
         //
         // L'API demande Windows 11 ; sur un système plus ancien l'appel échoue et
-        // la capture reste plafonnée à 60 im/s. C'est une dégradation acceptable,
-        // pas une erreur : on la signale sans interrompre.
+        // l'intervalle par défaut de WGC s'applique. Mesuré sous Windows 11 (voir
+        // plus haut) : 16 ms, soit au plus 62,5 im/s. Sur un système où l'appel
+        // échoue, ce défaut n'est PAS mesuré : supposé identique. C'est une
+        // dégradation acceptable, pas une erreur : on la signale sans interrompre.
         let intervalle = intervalle_min_pour(fps_max);
         if let Err(e) =
             session.SetMinUpdateInterval(windows::Foundation::TimeSpan { Duration: intervalle })
         {
             eprintln!(
-                "Cadence de capture non réglable sur ce système ({e}) :                  plafond de 60 im/s hérité de Windows."
+                "Cadence de capture non réglable sur ce système ({e}) : intervalle par \
+                 défaut de Windows (16 ms, soit au plus 62,5 im/s, mesuré sous Windows 11 \
+                 seulement)."
             );
         }
 

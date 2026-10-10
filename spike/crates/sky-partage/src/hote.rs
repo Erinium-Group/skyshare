@@ -417,8 +417,10 @@ fn en_annoncant_l_arret<L: LienVideo>(
 ///   c'est le prix, connu, d'un plafond qui ne dépasse jamais ;
 /// - DÉDUIT : sur un écran 60 Hz, 60 im/s, rien ne change ;
 /// - sur un Windows où `SetMinUpdateInterval` échoue (antérieur à Windows 11,
-///   commentaire de `WgcCapture::new`), le défaut de WGC s'applique : 16 ms, soit
-///   au plus 62,5 im/s — légèrement au-dessus de `FPS`, non mesuré.
+///   commentaire de `WgcCapture::new`), c'est l'intervalle par défaut de WGC qui
+///   s'applique. Mesuré sous Windows 11 au jalon 0 : 16 ms, soit au plus
+///   62,5 im/s, légèrement au-dessus de `FPS`. Sur un système où l'appel échoue,
+///   ce défaut n'est PAS mesuré : supposé identique.
 fn plafond_de_capture(fps_encodeur: u32) -> Option<u32> {
     Some(fps_encodeur)
 }

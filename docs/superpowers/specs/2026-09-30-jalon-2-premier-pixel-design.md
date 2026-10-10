@@ -190,6 +190,9 @@ a manqué. Forme réelle (`sky-net/src/link.rs:139`) :
 pub enum LinkEvent {
     Connected,
     /// Une unité d'accès complète, réassemblée par le dépaquetiseur RFC 7798 de str0m.
+    /// (Corrigé le 10/10/2026 : str0m rend une TRANCHE par événement — mesuré, enquête du
+    /// 03/10 ; l'unité n'est complète que parce que NVENC fait une tranche par image,
+    /// `singleSliceIntraRefresh` dans `sky-encode/src/nvenc.rs`.)
     Image { donnees: Vec<u8>, horodatage_ms: u64, cle: bool, sans_perte: bool },
     /// Message de contrôle arrivé par le canal de données (D2).
     Controle(MessageControle),

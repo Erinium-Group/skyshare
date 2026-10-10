@@ -111,7 +111,10 @@ fn les_entetes_seuls_ne_rendent_aucune_image_et_ce_n_est_pas_une_erreur() {
 /// les NAL non-VCL qui la précèdent (en-têtes de séquence, SEI préfixes).
 ///
 /// `Decodeur::decoder` exige une unité entière par appel — c'est ce que le
-/// spectateur reçoit de la piste média, et c'est ce qui l'autorise à poser
+/// spectateur reçoit de la piste média tant que l'encodeur fait une tranche par
+/// image (`str0m` rend un `MediaData` par tranche ; tranche unique garantie par
+/// `singleSliceIntraRefresh` dans `sky-encode/src/nvenc.rs`), et c'est ce qui
+/// l'autorise à poser
 /// `CUVID_PKT_ENDOFPICTURE`. Pousser NAL par NAL ferait décoder une SEI ou une
 /// demi-image comme si c'était une image complète.
 ///
