@@ -646,7 +646,8 @@ branche. Ce qui suit reste **ouvert**, tranché comme non bloquant pour la fusio
   **Posé** dans `sky-encode/src/nvenc.rs` : `singleSliceIntraRefresh = 1` et `sliceMode = 0` /
   `sliceModeData = 0`, en H.264 et en HEVC ; sur une carte qui ne déclare pas
   `NV_ENC_CAPS_SINGLE_SLICE_INTRA_REFRESH`, le rafraîchissement intra est abandonné plutôt que la
-  tranche unique (chemin non éprouvé : la RTX 4060 déclare la capacité). **Prouvé** par
+  tranche unique (la RTX 4060 déclare la capacité ; capacité forcée à faux, le repli donne bien une
+  tranche par image — mesuré —, mais la reprise d'un spectateur sur ce chemin n'est pas essayée). **Prouvé** par
   `le_{hevc_444,hevc_420,h264}_produit_une_seule_tranche_par_image` (400 images, deux vagues,
   deux IDR forcés), rouges avant. Rapport : `.superpowers/sdd/2026-10-02-toutes-cartes-sj1-reception/correction-tranches-report.md`
   (ignoré par git).
