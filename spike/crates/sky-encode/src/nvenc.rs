@@ -30,7 +30,8 @@ use std::time::Instant;
 use anyhow::{anyhow, Context};
 use nvidia_video_codec_sdk::sys::nvEncodeAPI::{
     GUID, NVENCAPI_VERSION, NVENCSTATUS, NVENC_INFINITE_GOPLENGTH, NV_ENC_AV1_PROFILE_MAIN_GUID,
-    NV_ENC_BUFFER_FORMAT, NV_ENC_BUFFER_USAGE, NV_ENC_CODEC_AV1_GUID, NV_ENC_CODEC_H264_GUID,
+    NV_ENC_BUFFER_FORMAT, NV_ENC_BUFFER_USAGE, NV_ENC_CAPS, NV_ENC_CAPS_PARAM,
+    NV_ENC_CAPS_PARAM_VER, NV_ENC_CODEC_AV1_GUID, NV_ENC_CODEC_H264_GUID,
     NV_ENC_CODEC_HEVC_GUID, NV_ENC_CONFIG, NV_ENC_CONFIG_H264_VUI_PARAMETERS, NV_ENC_CONFIG_VER,
     NV_ENC_CREATE_BITSTREAM_BUFFER, NV_ENC_CREATE_BITSTREAM_BUFFER_VER, NV_ENC_DEVICE_TYPE,
     NV_ENC_H264_PROFILE_HIGH_444_GUID, NV_ENC_H264_PROFILE_HIGH_GUID,
@@ -199,6 +200,42 @@ impl NvencEncoder {
         let periode_refresh = fps.saturating_mul(2).max(2);
         let compte_refresh = fps.max(1);
 
+        // UNE SEULE TRANCHE PAR IMAGE, garantie ici, à la source, en H.264 et en
+        // HEVC. C'est porteur : `str0m` rend un `MediaData` par tranche fragmentée
+        // (lu dans `str0m-0.23.1/src/packet/h265.rs`, `is_partition_tail`), et
+        // toute la réception — `CUVID_PKT_ENDOFPICTURE` (correctif C1 du jalon 2),
+        // le filtre d'horodatage de `DecodeurMf`, la garde `cle_vue` — suppose une
+        // unité d'accès ENTIÈRE par image. MESURÉ sans ces réglages (2560×1440,
+        // 60 im/s, 30 Mbps, RTX 4060) : trois tranches par image pendant chaque
+        // vague de rafraîchissement intra, IDR forcés compris, d'où 251 « images »
+        // reçues pour 60 produites à l'essai du 03/10/2026. Prouvé par
+        // `le_{hevc_444,hevc_420,h264}_produit_une_seule_tranche_par_image`.
+        //
+        // Deux réglages, sens lu dans l'en-tête embarqué par le crate
+        // (`nvidia-video-codec-sdk-0.4.0/src/sys/headers/nvEncodeAPI.h`,
+        // `NV_ENC_CONFIG_H264` et `NV_ENC_CONFIG_HEVC`) :
+        // - `sliceMode = 0` et `sliceModeData = 0` : « whole picture will be coded
+        //   with one slice ». Posés explicitement pour ne pas dépendre du
+        //   préréglage. Aujourd'hui redondants (MESURÉ : les retirer laisse les
+        //   trois tests verts, le préréglage P4 ne découpe pas hors
+        //   rafraîchissement) ; les porter à 3/2 les fait rougir sur chaque image ;
+        // - `singleSliceIntraRefresh = 1` : « maintain single slice in frames
+        //   during intra refresh ». C'est lui qui ferme le défaut mesuré : le
+        //   rafraîchissement intra découpe sinon l'image autour de la bande
+        //   rafraîchie, quel que soit `sliceMode` (MESURÉ : le remettre à 0, le
+        //   reste inchangé, fait rougir les trois tests sur les vagues de
+        //   rafraîchissement).
+        //
+        // Le même en-tête prévient que ce drapeau « will be ignored » quand la
+        // carte ne déclare pas `NV_ENC_CAPS_SINGLE_SLICE_INTRA_REFRESH`. Sur une
+        // telle carte, on renonce donc au rafraîchissement intra plutôt qu'à la
+        // tranche unique : un spectateur arrivé tard ou qui a perdu une image
+        // reprend alors sur l'IDR qu'il demande (`DemandeImageCle`), ce que le
+        // projet fait déjà. Ce chemin-là n'est PAS éprouvé : la RTX 4060 déclare
+        // la capacité.
+        let refresh_tranche_unique =
+            codec_guid == NV_ENC_CODEC_AV1_GUID || self.refresh_en_tranche_unique(codec_guid)?;
+
         // SAFETY : `encodeCodecConfig` est une union ; on écrit la variante qui
         // correspond au GUID de codec passé à `nvEncInitializeEncoder`, seule
         // que NVENC relira.
@@ -207,9 +244,16 @@ impl NvencEncoder {
                 let h264 = &mut config.encodeCodecConfig.h264Config;
                 h264.idrPeriod = NVENC_INFINITE_GOPLENGTH;
                 h264.chromaFormatIDC = chroma_format_idc;
-                h264.set_enableIntraRefresh(1);
-                h264.intraRefreshPeriod = periode_refresh;
-                h264.intraRefreshCnt = compte_refresh;
+                h264.sliceMode = 0;
+                h264.sliceModeData = 0;
+                if refresh_tranche_unique {
+                    h264.set_enableIntraRefresh(1);
+                    h264.set_singleSliceIntraRefresh(1);
+                    h264.intraRefreshPeriod = periode_refresh;
+                    h264.intraRefreshCnt = compte_refresh;
+                } else {
+                    h264.set_enableIntraRefresh(0);
+                }
                 // ATTENTION à la sémantique : NVENC émet SPS/PPS « à chaque
                 // image IDR », et `idrPeriod = INFINITE` n'en produit qu'une.
                 // Ce drapeau est donc SANS EFFET tant qu'aucun IDR n'est produit,
@@ -233,9 +277,16 @@ impl NvencEncoder {
                 // de bits (2 bits) — accès par `set_chromaFormatIDC`, alors
                 // qu'en H.264 c'est un `u32` ordinaire.
                 hevc.set_chromaFormatIDC(chroma_format_idc);
-                hevc.set_enableIntraRefresh(1);
-                hevc.intraRefreshPeriod = periode_refresh;
-                hevc.intraRefreshCnt = compte_refresh;
+                hevc.sliceMode = 0;
+                hevc.sliceModeData = 0;
+                if refresh_tranche_unique {
+                    hevc.set_enableIntraRefresh(1);
+                    hevc.set_singleSliceIntraRefresh(1);
+                    hevc.intraRefreshPeriod = periode_refresh;
+                    hevc.intraRefreshCnt = compte_refresh;
+                } else {
+                    hevc.set_enableIntraRefresh(0);
+                }
                 hevc.set_repeatSPSPPS(1);
                 appliquer_vui(&mut hevc.hevcVUIParameters);
             } else {
@@ -543,6 +594,27 @@ impl NvencEncoder {
         Ok((data, is_keyframe))
     }
 
+    /// La carte sait-elle garder une seule tranche pendant le rafraîchissement
+    /// intra (`NV_ENC_CAPS_SINGLE_SLICE_INTRA_REFRESH`) pour ce codec ? Sans
+    /// cette capacité, `singleSliceIntraRefresh` est ignoré (voir `initialiser`).
+    fn refresh_en_tranche_unique(&self, codec_guid: GUID) -> anyhow::Result<bool> {
+        let get_caps = nvenc_fn!(self.api, nvEncGetEncodeCaps);
+        let mut param = NV_ENC_CAPS_PARAM {
+            version: NV_ENC_CAPS_PARAM_VER,
+            capsToQuery: NV_ENC_CAPS::NV_ENC_CAPS_SINGLE_SLICE_INTRA_REFRESH,
+            ..Default::default()
+        };
+        let mut valeur: std::ffi::c_int = 0;
+        nvenc_sys::check(unsafe { get_caps(self.encoder, codec_guid, &mut param, &mut valeur) })
+            .with_context(|| {
+                format!(
+                    "nvEncGetEncodeCaps (SINGLE_SLICE_INTRA_REFRESH) : {}",
+                    self.derniere_erreur()
+                )
+            })?;
+        Ok(valeur != 0)
+    }
+
     /// Message d'erreur détaillé du driver, pour les diagnostics.
     fn derniere_erreur(&self) -> String {
         let Some(get_last) = self.api.functions().nvEncGetLastErrorString else {
@@ -659,24 +731,41 @@ mod tests {
     /// ici, et l'image est tenue avec l'encodeur parce qu'elle doit venir du
     /// même périphérique que lui.
     fn encodeur_de_test(codec: Codec) -> Option<(NvencEncoder, CapturedFrame)> {
+        if !materiel_present(codec) {
+            return None;
+        }
+        Some(construire_encodeur_de_test(codec).expect("création de l'encodeur de test"))
+    }
+
+    /// Verdict « cette machine sait-elle encoder `codec` ? », tiré de
+    /// `probe_hardware` et non de l'échec de la création qu'on juge (voir
+    /// [`encodeur_de_test`]). Le dit sur la sortie d'erreur quand c'est non.
+    fn materiel_present(codec: Codec) -> bool {
         match crate::probe_hardware() {
-            Ok(caps) if caps.codecs.contains(&codec) => {}
+            Ok(caps) if caps.codecs.contains(&codec) => true,
             Ok(_) => {
                 eprintln!(
                     "test ignoré : pas d'encodage {} sur cette machine",
                     codec.label()
                 );
-                return None;
+                false
             }
             Err(e) => {
                 eprintln!("test ignoré : pas de carte NVIDIA utilisable ({e})");
-                return None;
+                false
             }
         }
-        Some(construire_encodeur_de_test(codec).expect("création de l'encodeur de test"))
     }
 
     fn construire_encodeur_de_test(codec: Codec) -> anyhow::Result<(NvencEncoder, CapturedFrame)> {
+        let peripherique = peripherique_de_test()?;
+        let encodeur = NvencEncoder::new(&peripherique, codec, LARGEUR, HAUTEUR, 60, 20_000_000)?;
+        let image = image_de_test(&peripherique)?;
+        Ok((encodeur, image))
+    }
+
+    /// Un périphérique Direct3D 11 matériel, sans fenêtre.
+    fn peripherique_de_test() -> anyhow::Result<ID3D11Device> {
         let mut peripherique: Option<ID3D11Device> = None;
         unsafe {
             D3D11CreateDevice(
@@ -692,11 +781,7 @@ mod tests {
             )
         }
         .context("D3D11CreateDevice")?;
-        let peripherique = peripherique.ok_or_else(|| anyhow!("aucun périphérique rendu"))?;
-
-        let encodeur = NvencEncoder::new(&peripherique, codec, LARGEUR, HAUTEUR, 60, 20_000_000)?;
-        let image = image_de_test(&peripherique)?;
-        Ok((encodeur, image))
+        peripherique.ok_or_else(|| anyhow!("aucun périphérique rendu"))
     }
 
     /// Un dégradé : assez de matière pour que l'encodeur ait quelque chose à
@@ -914,5 +999,252 @@ mod tests {
             !contient_idr(&suivante.data),
             "le drapeau doit être rabaissé après une image"
         );
+    }
+
+    // ------------------------------------------------ une tranche par image ---
+
+    /// Taille et réglages de `sky_partage::hote::diffuser` sur l'écran du
+    /// propriétaire : c'est là que l'enquête du 03/10/2026 a mesuré des unités
+    /// à trois tranches (HEVC 4:2:0, 2560×1440, 60 im/s, 30 Mbps).
+    const LARGEUR_ECRAN: u32 = 2560;
+    const HAUTEUR_ECRAN: u32 = 1440;
+    const DEBIT_ECRAN: u32 = 30_000_000;
+    const FPS_ECRAN: u32 = 60;
+
+    /// Images encodées, et images où l'on force un IDR comme le ferait une
+    /// `DemandeImageCle`. Le calendrier tient à ce qui a été MESURÉ ici, avant
+    /// correction (`intraRefreshPeriod = 120`, `intraRefreshCnt = 60`) :
+    /// - H.264 : vagues multi-tranches aux images 120-179 et 240-299, que des
+    ///   IDR forcés aient eu lieu ou non ;
+    /// - HEVC : un IDR forcé REMET le cycle à zéro — un premier calendrier (IDR
+    ///   à 90, 150 et 230 sur 300 images) ne produisait aucune vague, donc ne
+    ///   prouvait rien. La vague vient 120 images après le dernier IDR et dure
+    ///   60 images.
+    ///
+    /// D'où : un IDR à 30 (vague HEVC vers 150-209), un IDR à 170, pendant la
+    /// vague dans les deux codecs (l'enquête a mesuré des IDR forcés à trois
+    /// tranches), puis 230 images sans IDR — de quoi traverser encore une vague
+    /// entière (HEVC vers 290-349 ; H.264 240-299 et 360-...).
+    const IMAGES_TRAVERSEES: usize = 400;
+    const IMAGES_CLES_FORCEES: [usize; 2] = [30, 170];
+
+    /// Lignes de marge de l'atlas : la fenêtre y glisse d'une ligne par image.
+    const MARGE_ATLAS: u32 = 64;
+
+    /// Une source qui change à chaque image, de la même forme que celle de
+    /// l'enquête (`sky-partage/tests/mesure_images.rs`) : un atlas téléversé une
+    /// fois — bruit sur le tiers gauche, bandes « texte » ailleurs — et une
+    /// fenêtre décalée d'une ligne par image, copiée GPU→GPU dans une texture
+    /// réutilisée. Un mouvement léger, comme un écran qui défile.
+    ///
+    /// Une première version faisait défiler sept textures sans rapport entre
+    /// elles : sur cette source-là, MESURÉ, HEVC ne découpait jamais (0 unité
+    /// multi-tranche sur 300), alors que la source de l'enquête découpe en HEVC
+    /// 4:2:0. Une source qui ne déclenche pas le défaut ne prouve rien.
+    struct SourceGlissante {
+        atlas: ID3D11Texture2D,
+        texture: ID3D11Texture2D,
+        contexte: windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext,
+        n: u32,
+    }
+
+    fn description_ecran(hauteur: u32) -> D3D11_TEXTURE2D_DESC {
+        D3D11_TEXTURE2D_DESC {
+            Width: LARGEUR_ECRAN,
+            Height: hauteur,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+        }
+    }
+
+    impl SourceGlissante {
+        fn nouvelle(peripherique: &ID3D11Device) -> anyhow::Result<SourceGlissante> {
+            let (l, h) = (LARGEUR_ECRAN, HAUTEUR_ECRAN + MARGE_ATLAS);
+            let mut pixels = vec![0u8; (l * h * 4) as usize];
+            let mut graine = 0x2545_F491u32;
+            for y in 0..h {
+                for x in 0..l {
+                    let i = ((y * l + x) * 4) as usize;
+                    let (b, g, r) = if x < l / 3 {
+                        graine ^= graine << 13;
+                        graine ^= graine >> 17;
+                        graine ^= graine << 5;
+                        (graine as u8, (graine >> 8) as u8, (graine >> 16) as u8)
+                    } else if (y / 17) % 2 == 0 && (x / 9) % 3 != 0 {
+                        (220, 220, 220)
+                    } else {
+                        (24, 20, 18)
+                    };
+                    pixels[i] = b;
+                    pixels[i + 1] = g;
+                    pixels[i + 2] = r;
+                    pixels[i + 3] = 255;
+                }
+            }
+            let donnees = D3D11_SUBRESOURCE_DATA {
+                pSysMem: pixels.as_ptr().cast(),
+                SysMemPitch: l * 4,
+                SysMemSlicePitch: 0,
+            };
+            let mut atlas: Option<ID3D11Texture2D> = None;
+            unsafe {
+                peripherique.CreateTexture2D(&description_ecran(h), Some(&donnees), Some(&mut atlas))
+            }
+            .context("CreateTexture2D (atlas)")?;
+            let mut texture: Option<ID3D11Texture2D> = None;
+            unsafe {
+                peripherique.CreateTexture2D(
+                    &description_ecran(HAUTEUR_ECRAN),
+                    None,
+                    Some(&mut texture),
+                )
+            }
+            .context("CreateTexture2D (fenêtre)")?;
+            Ok(SourceGlissante {
+                atlas: atlas.ok_or_else(|| anyhow!("aucun atlas rendu"))?,
+                texture: texture.ok_or_else(|| anyhow!("aucune texture rendue"))?,
+                contexte: unsafe { peripherique.GetImmediateContext() }?,
+                n: 0,
+            })
+        }
+
+        /// La texture est réutilisée d'une image à l'autre : sans danger ici,
+        /// `encode` est synchrone (`enableEncodeAsync = 0`, verrou du flux
+        /// attendu) et rend la main avant la copie suivante.
+        fn prochaine(&mut self) -> CapturedFrame {
+            let ligne = self.n % MARGE_ATLAS;
+            let fenetre = windows::Win32::Graphics::Direct3D11::D3D11_BOX {
+                left: 0,
+                top: ligne,
+                front: 0,
+                right: LARGEUR_ECRAN,
+                bottom: ligne + HAUTEUR_ECRAN,
+                back: 1,
+            };
+            unsafe {
+                self.contexte.CopySubresourceRegion(
+                    &self.texture,
+                    0,
+                    0,
+                    0,
+                    0,
+                    &self.atlas,
+                    0,
+                    Some(&fenetre),
+                );
+            }
+            self.n += 1;
+            CapturedFrame {
+                texture: self.texture.clone(),
+                width: LARGEUR_ECRAN,
+                height: HAUTEUR_ECRAN,
+                captured_at: Instant::now(),
+            }
+        }
+    }
+
+    /// Nombre de tranches d'une unité d'accès : une tranche (segment de tranche
+    /// en HEVC) est exactement un NAL VCL. HEVC : types 0 à 31 ; H.264 : types
+    /// 1 (tranche non IDR) et 5 (tranche IDR) — 2 à 4 (partitions de données)
+    /// n'existent pas dans les profils que produit NVENC.
+    fn tranches(codec: Codec, unite: &[u8]) -> usize {
+        match codec {
+            Codec::H264_420 | Codec::H264_444 => types_de_nal_h264(unite)
+                .into_iter()
+                .filter(|t| *t == 1 || *t == 5)
+                .count(),
+            _ => types_de_nal(unite).into_iter().filter(|t| *t <= 31).count(),
+        }
+    }
+
+    /// Le cœur des trois tests : encode `IMAGES_TRAVERSEES` images d'une source
+    /// qui change, force un IDR aux `IMAGES_CLES_FORCEES`, et exige UNE tranche
+    /// dans chaque unité produite.
+    ///
+    /// Pourquoi c'est porteur : `str0m` rend un `MediaData` par tranche
+    /// fragmentée, et toute la chaîne de réception (correctif C1 du jalon 2,
+    /// `CUVID_PKT_ENDOFPICTURE`, filtre d'horodatage de `DecodeurMf`, garde
+    /// `cle_vue`) suppose une unité d'accès ENTIÈRE par image. Mesuré avant ce
+    /// test : jusqu'à trois tranches pendant le rafraîchissement intra et sur
+    /// les IDR forcés, d'où 251 « images » reçues pour 60 produites.
+    fn exiger_une_tranche_par_image(codec: Codec) {
+        if !materiel_present(codec) {
+            return;
+        }
+        let peripherique = peripherique_de_test().expect("périphérique Direct3D 11");
+        let mut encodeur = NvencEncoder::new(
+            &peripherique,
+            codec,
+            LARGEUR_ECRAN,
+            HAUTEUR_ECRAN,
+            FPS_ECRAN,
+            DEBIT_ECRAN,
+        )
+        .expect("création de l'encodeur");
+        let mut source = SourceGlissante::nouvelle(&peripherique).expect("source");
+
+        let mut fautives = Vec::new();
+        let mut cles_vues = 0;
+        for n in 0..IMAGES_TRAVERSEES {
+            if IMAGES_CLES_FORCEES.contains(&n) {
+                encodeur.forcer_image_cle();
+            }
+            let unite = encodeur
+                .encode(&source.prochaine())
+                .expect("encodage")
+                .expect("une unité par image");
+            if IMAGES_CLES_FORCEES.contains(&n) {
+                assert!(unite.is_keyframe, "image {n} : l'IDR forcé n'a pas été produit");
+                cles_vues += 1;
+            }
+            let compte = tranches(codec, &unite.data);
+            if compte != 1 {
+                fautives.push((n, compte));
+            }
+        }
+        assert_eq!(cles_vues, IMAGES_CLES_FORCEES.len());
+        // Dit si le vert vient de la tranche unique AVEC rafraîchissement intra,
+        // ou de la voie de repli qui y renonce (capacité absente) : le test seul
+        // ne distingue pas les deux.
+        let (guid, _, _) = parametres_codec(codec);
+        eprintln!(
+            "{} : {IMAGES_TRAVERSEES} unités encodées, {} à plus d'une tranche ; \
+             NV_ENC_CAPS_SINGLE_SLICE_INTRA_REFRESH = {:?}",
+            codec.label(),
+            fautives.len(),
+            encodeur.refresh_en_tranche_unique(guid)
+        );
+        assert!(
+            fautives.is_empty(),
+            "{} : {} unités sur {IMAGES_TRAVERSEES} n'ont pas exactement une tranche \
+             (image, tranches) : {:?}",
+            codec.label(),
+            fautives.len(),
+            fautives
+        );
+    }
+
+    #[test]
+    fn le_hevc_444_produit_une_seule_tranche_par_image() {
+        exiger_une_tranche_par_image(Codec::Hevc444);
+    }
+
+    #[test]
+    fn le_hevc_420_produit_une_seule_tranche_par_image() {
+        exiger_une_tranche_par_image(Codec::Hevc420);
+    }
+
+    #[test]
+    fn le_h264_produit_une_seule_tranche_par_image() {
+        exiger_une_tranche_par_image(Codec::H264_420);
     }
 }

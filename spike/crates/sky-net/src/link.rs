@@ -164,7 +164,14 @@ const HORLOGE_RTP: u64 = 90_000;
 pub enum LinkEvent {
     /// ICE a trouvé un chemin et DTLS est établi.
     Connected,
-    /// Une unité d'accès vidéo complète est arrivée sur la piste média.
+    /// Une unité d'accès vidéo complète est arrivée sur la piste média —
+    /// **si l'émetteur code une seule tranche par image.** `str0m` rend un
+    /// `MediaData` par tranche fragmentée (`str0m-0.23.1/src/packet/h265.rs`,
+    /// `is_partition_tail`) : une image à trois tranches donne trois événements
+    /// de même horodatage (mesuré, enquête du 03/10/2026). Rien ici ne les
+    /// recolle ; c'est NVENC qui garantit la tranche unique depuis le
+    /// 10/10/2026 (`sky-encode/src/nvenc.rs`, `singleSliceIntraRefresh`). Un
+    /// autre encodeur devra la garantir aussi, ou ce lien devra réassembler.
     ///
     /// `donnees` est de l'Annex-B, tel que le dépaquetiseur (RFC 7798 pour HEVC,
     /// RFC 6184 pour H.264) l'a réassemblé — donc tel que l'encodeur l'avait

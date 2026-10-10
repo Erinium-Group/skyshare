@@ -7,8 +7,11 @@
 //! préfixé à chaque message du canal de données — a disparu des deux côtés :
 //! l'hôte écrit des unités d'accès entières sur la piste média (tâche 8) et
 //! `LinkEvent::Image` porte déjà l'horodatage et le drapeau d'image clé. Un
-//! événement reçu **est** une image : il n'y a plus de premier morceau à
-//! reconnaître, donc plus d'en-tête à retirer.
+//! événement reçu **est** une image — à condition que l'encodeur fasse une
+//! seule tranche par image, ce que NVENC garantit depuis le 10/10/2026 (voir la
+//! documentation de `LinkEvent::Image`) : avant, une image à trois tranches
+//! comptait pour trois (mesuré à l'essai du 03/10/2026). Il n'y a plus de
+//! premier morceau à reconnaître, donc plus d'en-tête à retirer.
 
 use crate::evenement::Quantiles;
 

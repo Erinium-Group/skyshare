@@ -101,6 +101,11 @@ Le chemin NV12 n'a été éprouvé que sur **RTX 4060** ; sur AMD, seule la sond
   `CUVID_PKT_ENDOFPICTURE`, sans lequel NVDEC rendait l'image de l'unité précédente et décalait
   d'une image la garde ci-dessus (revue finale, C1). Un test qui pousse des NAL isolés doit les
   regrouper (`sky-decode/tests/reference.rs`, `unites_acces`).
+- **`str0m` rend un `LinkEvent::Image` par TRANCHE, pas par image** : NVENC découpait en trois
+  tranches chaque image d'une vague de rafraîchissement intra (mesuré, essai du 03/10/2026 :
+  251 « images » reçues pour 60 produites). Depuis le 10/10/2026, `singleSliceIntraRefresh` dans
+  `sky-encode/src/nvenc.rs` garantit une tranche par image, test à l'appui. Ne pas le retirer ;
+  tout futur encodeur (sous-jalon 3) doit garantir la même chose, rien ne recolle à la réception.
 - Le spectateur décode et **affiche** depuis le jalon 2 : « aucune image n'est affichée » et
   « le flux est mesuré puis jeté », vrais au jalon 1, sont **devenus faux**.
 - **Le décodeur HEVC *logiciel* de Microsoft perd toutes les images après la 120e** en faible
