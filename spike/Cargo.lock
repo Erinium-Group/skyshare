@@ -4056,6 +4056,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sky-crypto",
+ "socket2",
  "str0m",
 ]
 

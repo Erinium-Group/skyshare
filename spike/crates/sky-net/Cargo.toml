@@ -21,3 +21,9 @@ base64.workspace = true
 flate2 = "1"
 # Même source d'aléa que sky-crypto : identifiants de transaction STUN.
 rand_core = { version = "0.6", features = ["getrandom"] }
+
+[dev-dependencies]
+# Tests seulement : agrandir la file de réception du relais UDP de
+# `tests/mesure_retransmission.rs`, pour que l'instrument ne perde pas lui-même
+# des datagrammes (mesuré : jusqu'à 135 perdus par passe avec la file par défaut).
+socket2 = "0.6"
