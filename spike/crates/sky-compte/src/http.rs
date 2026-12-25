@@ -8,11 +8,11 @@ use serde::Serialize;
 use crate::erreur::{corps_sans_en_tete, ErreurCompte};
 
 /// Serveur de production, utilisé quand `SKY_API_URL` est absente.
-const BASE_URL_PAR_DEFAUT: &str = "https://eriniumgroup.vercel.app";
+const BASE_URL_PAR_DEFAUT: &str = "https://skyshare.eriniumlab.com";
 
-/// Neon se suspend après 5 minutes d'inactivité. Le réveil a été mesuré à
-/// 748,8 ms contre ~35 ms à chaud. Un délai de 500 ms transformerait un
-/// réveil NORMAL en panne. Ne pas « optimiser » cette valeur.
+/// Délai par requête. Il avait été calé sur le réveil de la base hébergée d'alors
+/// (748,8 ms mesurés) ; le serveur maison n'a pas ce réveil, mais une connexion
+/// lente reste possible. Ne pas l'abaisser sans mesure.
 const DELAI: Duration = Duration::from_secs(5);
 
 /// Configuration du client : seulement l'URL de base de l'API.

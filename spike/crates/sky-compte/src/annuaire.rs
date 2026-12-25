@@ -79,7 +79,7 @@ pub struct Appareil {
 }
 
 /// Une enveloppe scellée reçue par `GET /api/sky/sync`. `id` est une
-/// chaîne (`BIGSERIAL` côté site, rendu en `string` par le pilote Neon),
+/// chaîne (`BIGSERIAL` côté site, rendu en `string` par le pilote PostgreSQL du site),
 /// alors que les deux identifiants d'appareil sont des entiers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnveloppeRecue {

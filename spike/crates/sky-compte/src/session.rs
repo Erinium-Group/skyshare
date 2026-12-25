@@ -26,7 +26,7 @@ use crate::http::{ClientHttp, Config};
 /// Délai maximal d'attente de la redirection sur le serveur de boucle locale.
 ///
 /// Point de départ ARGUMENTÉ, pas une mesure — contrairement au délai de `ClientHttp`
-/// (5 s, celui-là mesuré sur le réveil de Neon). Une authentification Discord réelle
+/// (5 s, calé sur le réveil de l'ancienne base hébergée). Une authentification Discord réelle
 /// suppose : basculer vers le navigateur, retrouver ou taper un mot de passe (gestionnaire
 /// de mots de passe compris), puis éventuellement un second facteur — application
 /// d'authentification à rouvrir, ou SMS à attendre. Quelques dizaines de secondes pour
