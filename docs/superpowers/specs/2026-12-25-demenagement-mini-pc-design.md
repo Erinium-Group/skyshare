@@ -12,12 +12,10 @@ Décisions prises le 25/12/2026 :
 - le site, l'API et la base **quittent Vercel et Neon** ;
 - adresse : **`skyshare.eriniumlab.com`**.
 
-La suite est découpée en trois lots. Ce document ne couvre que le premier.
-
-1. **Déménagement** (ici), à comportement identique.
-2. **Présence** : voir qui partage avant de cliquer sur « Regarder ».
-3. **Comptes gratuits et abonnements**, pages légales de la micro-entreprise. Les décisions « pas
-   de palier gratuit » et « pas d'entreprise » du `CLAUDE.md` sont rouvertes à ce moment-là.
+Révision du 25/12/2026, après validation : le propriétaire abandonne les abonnements et l'entreprise ; le
+logiciel est destiné à ses connaissances. Le site n'est plus un produit : il reste parce qu'il porte
+l'API et les pages de connexion. Il ne reste que deux lots : le **déménagement** (ce document), puis
+la **présence** (voir qui partage avant de cliquer sur « Regarder »).
 
 ## Hors périmètre
 
@@ -147,8 +145,8 @@ recopier.
 - Le nouveau domaine invalide les cookies du navigateur : chacun se reconnecte une fois sur le site.
   Que l'application garde sa session n'est pas vérifié.
 - Le mini PC devient un point de panne : éteint, plus aucune nouvelle connexion ne s'établit.
-- S'auto-héberger désigne le propriétaire comme hébergeur dans les mentions légales. Les
-  informations à publier avec une micro-entreprise sont à vérifier auprès d'une source officielle.
+- S'auto-héberger désigne le propriétaire comme hébergeur dans les mentions légales. Aucune
+  coordonnée personnelle n'est ajoutée par ce lot.
 
 ## Non vérifié à ce stade
 
